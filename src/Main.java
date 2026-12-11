@@ -61,13 +61,13 @@ public class Main {
         }
     }
 
-
     private static boolean showMainMenu(Scanner scanner, boolean connected, Lender currentLender) {
         int lenderId = currentLender.getId();
         BorrowerService borrowerService = new BorrowerService(lenderId);
         LoanService loanService = new LoanService(lenderId);
         InstalmentService instalmentService = new InstalmentService(lenderId);
         PaymentService paymentService = new PaymentService(lenderId);
+        ExpenseService expenseService = new ExpenseService(lenderId);
         boolean running = true;
 
         while (running) {
@@ -105,24 +105,28 @@ public class Main {
                     break;
 
                 case 6:
+                    ExpenseMenu expenseMenu = new ExpenseMenu(expenseService, scanner);
+                    expenseMenu.display();
+                    break;
+
+                case 7:
                     System.out.println("Logged out successfully.");
                     System.out.println();
                     return true;
 
-                case 7:
+                case 8:
                     System.out.println("Thank you for using LoanLedger. Goodbye!");
                     System.out.println();
                     return false;
 
                 default:
-                    System.out.println("Invalid choice. Please enter a number between 1 and 7.");
+                    System.out.println("Invalid choice. Please enter a number between 1 and 8.");
                     System.out.println();
                     break;
             }
         }
         return false;
     }
-
 
     private static void printMenu(String connectionStatus, String username) {
         System.out.println("Logged-in Lender: " + username + " | Database Connection: " + connectionStatus);
@@ -134,8 +138,9 @@ public class Main {
         System.out.println("  3. Instalment Management");
         System.out.println("  4. Payment Management");
         System.out.println("  5. Reports");
-        System.out.println("  6. Logout");
-        System.out.println("  7. Exit");
+        System.out.println("  6. Expense Management");
+        System.out.println("  7. Logout");
+        System.out.println("  8. Exit");
         System.out.println();
         System.out.print("Enter your choice: ");
     }
