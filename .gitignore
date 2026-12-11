@@ -5,6 +5,7 @@
 # ----- Maven build output -----
 target/
 *.jar
+!lib/mysql-connector-j.jar
 *.war
 *.ear
 *.nar

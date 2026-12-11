@@ -67,6 +67,7 @@ public class Main {
         BorrowerService borrowerService = new BorrowerService(lenderId);
         LoanService loanService = new LoanService(lenderId);
         InstalmentService instalmentService = new InstalmentService(lenderId);
+        PaymentService paymentService = new PaymentService(lenderId);
         boolean running = true;
 
         while (running) {
@@ -95,7 +96,8 @@ public class Main {
                     break;
 
                 case 4:
-                    showComingSoon("Payment Management");
+                    PaymentMenu paymentMenu = new PaymentMenu(paymentService, loanService, instalmentService, scanner);
+                    paymentMenu.display();
                     break;
 
                 case 5:
