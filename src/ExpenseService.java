@@ -15,9 +15,11 @@ import java.util.List;
 public class ExpenseService {
 
     private final int lenderId;
+    private final AuditLogService auditLogService;
 
     public ExpenseService(int lenderId) {
         this.lenderId = lenderId;
+        this.auditLogService = new AuditLogService(lenderId);
     }
 
     public ExpenseService() {
@@ -52,11 +54,7 @@ public class ExpenseService {
 
             ps.setInt(1, this.lenderId);
             ps.setString(2, category);
-            if (description != null) {
-                ps.setString(3, description);
-            } else {
-                ps.setNull(3, Types.VARCHAR);
-            }
+            ps.setString(3, description);
             ps.setBigDecimal(4, amount);
             ps.setDate(5, Date.valueOf(expenseDate));
 
@@ -68,6 +66,9 @@ public class ExpenseService {
                 }
             }
         }
+
+        auditLogService.logAction("EXPENSE_ADD",
+                "Added Expense ID " + expense.getId() + " [" + category + "] Amount: " + amount);
 
         return expense;
     }
@@ -135,11 +136,7 @@ public class ExpenseService {
              PreparedStatement ps = conn.prepareStatement(sql)) {
 
             ps.setString(1, category);
-            if (description != null) {
-                ps.setString(2, description);
-            } else {
-                ps.setNull(2, Types.VARCHAR);
-            }
+            ps.setString(2, description);
             ps.setBigDecimal(3, amount);
             ps.setDate(4, Date.valueOf(expenseDate));
             ps.setInt(5, expense.getId());
@@ -147,11 +144,14 @@ public class ExpenseService {
 
             ps.executeUpdate();
         }
+
+        auditLogService.logAction("EXPENSE_UPDATE",
+                "Updated Expense ID " + expense.getId() + " [" + category + "] Amount: " + amount);
     }
 
     public boolean deleteExpense(int id) throws SQLException {
         // Enforce that the expense exists and belongs to the logged-in lender
-        getExpenseById(id);
+        Expense existing = getExpenseById(id);
 
         String sql = "DELETE FROM expenses WHERE id = ? AND lender_id = ?";
 
@@ -162,8 +162,87 @@ public class ExpenseService {
             ps.setInt(2, this.lenderId);
 
             int rowsAffected = ps.executeUpdate();
-            return rowsAffected > 0;
+            if (rowsAffected > 0) {
+                auditLogService.logAction("EXPENSE_DELETE",
+                        "Deleted Expense ID " + id + " [" + existing.getCategory() + "] Amount: " + existing.getAmount());
+                return true;
+            }
+            return false;
         }
+    }
+
+    public List<Expense> getExpensesByCategory(String category) throws SQLException {
+        String validCategory = validateCategory(category);
+        List<Expense> list = new ArrayList<>();
+        String sql = "SELECT id, lender_id, category, description, amount, expense_date, created_at " +
+                     "FROM expenses WHERE lender_id = ? AND LOWER(category) = LOWER(?) " +
+                     "ORDER BY expense_date DESC, id DESC";
+
+        try (Connection conn = DBConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+
+            ps.setInt(1, this.lenderId);
+            ps.setString(2, validCategory);
+
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    list.add(readExpense(rs));
+                }
+            }
+        }
+        return list;
+    }
+
+    public List<Expense> getExpensesByDateRange(LocalDate startDate, LocalDate endDate) throws SQLException {
+        if (startDate == null || endDate == null) {
+            throw new IllegalArgumentException("Start date and end date cannot be empty.");
+        }
+        if (endDate.isBefore(startDate)) {
+            throw new IllegalArgumentException("End date cannot be before start date.");
+        }
+
+        List<Expense> list = new ArrayList<>();
+        String sql = "SELECT id, lender_id, category, description, amount, expense_date, created_at " +
+                     "FROM expenses WHERE lender_id = ? AND expense_date >= ? AND expense_date <= ? " +
+                     "ORDER BY expense_date DESC, id DESC";
+
+        try (Connection conn = DBConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+
+            ps.setInt(1, this.lenderId);
+            ps.setDate(2, Date.valueOf(startDate));
+            ps.setDate(3, Date.valueOf(endDate));
+
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    list.add(readExpense(rs));
+                }
+            }
+        }
+        return list;
+    }
+
+    public List<String[]> getCategorySummary() throws SQLException {
+        List<String[]> list = new ArrayList<>();
+        String sql = "SELECT category, COUNT(*) AS cnt, COALESCE(SUM(amount), 0.00) AS total " +
+                     "FROM expenses WHERE lender_id = ? GROUP BY category ORDER BY total DESC";
+
+        try (Connection conn = DBConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+
+            ps.setInt(1, this.lenderId);
+
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    list.add(new String[]{
+                            rs.getString("category"),
+                            String.valueOf(rs.getInt("cnt")),
+                            rs.getBigDecimal("total").setScale(2, RoundingMode.HALF_UP).toString()
+                    });
+                }
+            }
+        }
+        return list;
     }
 
     public BigDecimal getTotalExpenses() throws SQLException {
@@ -199,7 +278,7 @@ public class ExpenseService {
 
     private String cleanDescription(String description) {
         if (description == null || description.trim().isEmpty()) {
-            return null;
+            return "";
         }
         String trimmed = description.trim();
         if (trimmed.length() > 255) {

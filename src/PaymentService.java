@@ -18,10 +18,12 @@ public class PaymentService {
 
     private final int lenderId;
     private final LoanService loanService;
+    private final AuditLogService auditLogService;
 
     public PaymentService(int lenderId) {
         this.lenderId = lenderId;
         this.loanService = new LoanService(lenderId);
+        this.auditLogService = new AuditLogService(lenderId);
     }
 
     public PaymentService() {
@@ -34,11 +36,19 @@ public class PaymentService {
 
     public Payment recordPayment(int loanId, int instalmentId, BigDecimal amount, LocalDate paymentDate,
                                  String paymentMethod, String referenceNumber, String notes) throws SQLException {
-        if (loanId <= 0) {
-            throw new IllegalArgumentException("Invalid Loan ID.");
-        }
         if (instalmentId <= 0) {
             throw new IllegalArgumentException("Invalid Instalment ID.");
+        }
+        List<PaymentAllocation> single = new ArrayList<>();
+        single.add(new PaymentAllocation(0, instalmentId, amount));
+        return recordPayment(loanId, amount, paymentDate, paymentMethod, referenceNumber, notes, single);
+    }
+
+    public Payment recordPayment(int loanId, BigDecimal amount, LocalDate paymentDate,
+                                 String paymentMethod, String referenceNumber, String notes,
+                                 List<PaymentAllocation> manualAllocations) throws SQLException {
+        if (loanId <= 0) {
+            throw new IllegalArgumentException("Invalid Loan ID.");
         }
         if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
             throw new IllegalArgumentException("Payment amount must be greater than zero.");
@@ -62,8 +72,10 @@ public class PaymentService {
         String cleanNotes = (notes != null && !notes.trim().isEmpty())
                 ? notes.trim() : null;
 
-        String loanSql = "SELECT id, outstanding_balance FROM loans WHERE id = ? AND lender_id = ? FOR UPDATE";
-        String instSql = "SELECT id, amount_paid, outstanding_amount, status FROM instalments WHERE id = ? AND loan_id = ? FOR UPDATE";
+        String loanSql = "SELECT id, outstanding_balance, status FROM loans WHERE id = ? AND lender_id = ? FOR UPDATE";
+        String unpaidInstSql = "SELECT id, installment_number, amount_paid, outstanding_amount, status " +
+                               "FROM instalments WHERE loan_id = ? AND outstanding_amount > 0 AND status <> 'PAID' " +
+                               "ORDER BY installment_number ASC FOR UPDATE";
         String insertPaymentSql = "INSERT INTO payments " +
                 "(lender_id, loan_id, receipt_number, payment_date, amount, payment_method, reference_number, notes) " +
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
@@ -71,14 +83,18 @@ public class PaymentService {
                 "VALUES (?, ?, ?)";
         String updateInstSql = "UPDATE instalments SET amount_paid = ?, outstanding_amount = ?, status = ? " +
                 "WHERE id = ? AND loan_id = ?";
-        String updateLoanSql = "UPDATE loans SET outstanding_balance = ? WHERE id = ? AND lender_id = ?";
+        String updateLoanSql = "UPDATE loans SET outstanding_balance = ?, status = ? WHERE id = ? AND lender_id = ?";
+
+        Payment savedPayment = null;
+        boolean loanClosed = false;
 
         try (Connection conn = DBConnection.getConnection()) {
             conn.setAutoCommit(false);
 
             try {
-                // 1 & 2. Verify loan exists and belongs to the logged-in lender
+                // 1. Verify loan exists, belongs to logged-in lender, and is active
                 BigDecimal loanOutstanding;
+                String loanStatus;
                 try (PreparedStatement loanPs = conn.prepareStatement(loanSql)) {
                     loanPs.setInt(1, loanId);
                     loanPs.setInt(2, this.lenderId);
@@ -87,63 +103,96 @@ public class PaymentService {
                             throw new IllegalArgumentException("Loan not found with ID: " + loanId);
                         }
                         loanOutstanding = rs.getBigDecimal("outstanding_balance");
+                        loanStatus = rs.getString("status");
                     }
                 }
 
-                // 3. Verify instalment exists and belongs to the selected loan
-                BigDecimal currentPaid;
-                BigDecimal currentInstOutstanding;
-                String currentStatus;
-                try (PreparedStatement instPs = conn.prepareStatement(instSql)) {
-                    instPs.setInt(1, instalmentId);
-                    instPs.setInt(2, loanId);
-                    try (ResultSet rs = instPs.executeQuery()) {
-                        if (!rs.next()) {
-                            throw new IllegalArgumentException(
-                                    "Instalment ID " + instalmentId + " does not belong to Loan ID " + loanId + ".");
-                        }
-                        currentPaid = rs.getBigDecimal("amount_paid");
-                        currentInstOutstanding = rs.getBigDecimal("outstanding_amount");
-                        currentStatus = rs.getString("status");
-                    }
-                }
-
-                // 4. Verify instalment has an outstanding balance
-                if ("PAID".equalsIgnoreCase(currentStatus)
-                        || currentInstOutstanding == null
-                        || currentInstOutstanding.compareTo(BigDecimal.ZERO) <= 0) {
-                    throw new IllegalArgumentException("This instalment is already fully paid.");
-                }
-
-                // 5 & 6. Verify payment amount does not exceed instalment or loan outstanding balance
-                if (paymentAmount.compareTo(currentInstOutstanding) > 0) {
+                if (!"active".equalsIgnoreCase(loanStatus)) {
                     throw new IllegalArgumentException(
-                            "Payment amount (" + paymentAmount + ") exceeds instalment outstanding amount ("
-                                    + currentInstOutstanding + ").");
+                            "Payments can only be recorded for active loans. Current status: " + loanStatus);
                 }
-                if (loanOutstanding == null || paymentAmount.compareTo(loanOutstanding) > 0) {
+                if (loanOutstanding == null || loanOutstanding.compareTo(BigDecimal.ZERO) <= 0) {
+                    throw new IllegalArgumentException("This loan is already fully paid.");
+                }
+                if (paymentAmount.compareTo(loanOutstanding) > 0) {
                     throw new IllegalArgumentException(
                             "Payment amount (" + paymentAmount + ") exceeds loan outstanding balance ("
                                     + loanOutstanding + ").");
                 }
 
-                if (currentPaid == null) {
-                    currentPaid = BigDecimal.ZERO;
+                // 2. Load unpaid instalments for this loan
+                List<Instalment> unpaidInstalments = new ArrayList<>();
+                try (PreparedStatement instPs = conn.prepareStatement(unpaidInstSql)) {
+                    instPs.setInt(1, loanId);
+                    try (ResultSet rs = instPs.executeQuery()) {
+                        while (rs.next()) {
+                            Instalment inst = new Instalment(
+                                    rs.getInt("id"),
+                                    loanId,
+                                    rs.getInt("installment_number"),
+                                    null,
+                                    BigDecimal.ZERO,
+                                    BigDecimal.ZERO,
+                                    BigDecimal.ZERO,
+                                    rs.getBigDecimal("amount_paid"),
+                                    rs.getBigDecimal("outstanding_amount"),
+                                    rs.getString("status")
+                            );
+                            unpaidInstalments.add(inst);
+                        }
+                    }
                 }
 
-                BigDecimal newAmountPaid = currentPaid.add(paymentAmount).setScale(2, RoundingMode.HALF_UP);
-                BigDecimal newInstOutstanding = currentInstOutstanding.subtract(paymentAmount).setScale(2, RoundingMode.HALF_UP);
-                String newInstStatus = (newInstOutstanding.compareTo(BigDecimal.ZERO) == 0) ? "PAID" : "PARTIAL";
-                BigDecimal newLoanOutstanding = loanOutstanding.subtract(paymentAmount).setScale(2, RoundingMode.HALF_UP);
-
-                if (newInstOutstanding.compareTo(BigDecimal.ZERO) < 0
-                        || newLoanOutstanding.compareTo(BigDecimal.ZERO) < 0) {
-                    throw new IllegalArgumentException("Outstanding balance cannot become negative.");
+                // 3. Determine allocations (manual or automatic oldest-first)
+                List<PaymentAllocation> allocationsToSave = new ArrayList<>();
+                if (manualAllocations != null && !manualAllocations.isEmpty()) {
+                    if (unpaidInstalments.isEmpty()) {
+                        throw new IllegalArgumentException("No unpaid instalments found for Loan ID " + loanId + ".");
+                    }
+                    BigDecimal totalAllocated = BigDecimal.ZERO;
+                    for (PaymentAllocation alloc : manualAllocations) {
+                        BigDecimal amt = alloc.getAmountAllocated();
+                        if (amt == null || amt.compareTo(BigDecimal.ZERO) <= 0) {
+                            throw new IllegalArgumentException("Allocation amount must be greater than zero.");
+                        }
+                        amt = amt.setScale(2, RoundingMode.HALF_UP);
+                        Instalment target = findInstalmentById(unpaidInstalments, alloc.getInstalmentId());
+                        if (target == null) {
+                            throw new IllegalArgumentException(
+                                    "Instalment ID " + alloc.getInstalmentId()
+                                            + " is either already paid or does not belong to Loan ID " + loanId + ".");
+                        }
+                        BigDecimal instOut = target.getOutstandingAmount().setScale(2, RoundingMode.HALF_UP);
+                        if (amt.compareTo(instOut) > 0) {
+                            throw new IllegalArgumentException(
+                                    "Allocation (" + amt + ") exceeds Instalment #" + target.getInstallmentNumber()
+                                            + " outstanding balance (" + instOut + ").");
+                        }
+                        totalAllocated = totalAllocated.add(amt);
+                        allocationsToSave.add(new PaymentAllocation(0, target.getId(), amt));
+                    }
+                    if (totalAllocated.compareTo(paymentAmount) > 0) {
+                        throw new IllegalArgumentException(
+                                "Total allocated (" + totalAllocated + ") cannot exceed payment amount (" + paymentAmount + ").");
+                    }
+                } else if (!unpaidInstalments.isEmpty()) {
+                    BigDecimal remaining = paymentAmount;
+                    for (Instalment inst : unpaidInstalments) {
+                        if (remaining.compareTo(BigDecimal.ZERO) <= 0) {
+                            break;
+                        }
+                        BigDecimal instOut = inst.getOutstandingAmount().setScale(2, RoundingMode.HALF_UP);
+                        BigDecimal toAlloc = remaining.min(instOut);
+                        if (toAlloc.compareTo(BigDecimal.ZERO) > 0) {
+                            allocationsToSave.add(new PaymentAllocation(0, inst.getId(), toAlloc));
+                            remaining = remaining.subtract(toAlloc);
+                        }
+                    }
                 }
 
                 String receiptNumber = generateReceiptNumber();
 
-                // Step 1: Insert into payments
+                // 4. Insert into payments
                 int paymentId = 0;
                 try (PreparedStatement payPs = conn.prepareStatement(insertPaymentSql, Statement.RETURN_GENERATED_KEYS)) {
                     payPs.setInt(1, this.lenderId);
@@ -175,31 +224,61 @@ public class PaymentService {
                     throw new SQLException("Failed to retrieve generated payment ID.");
                 }
 
-                // Step 2: Insert into payment_allocations
-                try (PreparedStatement allocPs = conn.prepareStatement(insertAllocSql)) {
-                    allocPs.setInt(1, paymentId);
-                    allocPs.setInt(2, instalmentId);
-                    allocPs.setBigDecimal(3, paymentAmount);
-                    allocPs.executeUpdate();
-                }
+                // 5. Insert allocations & update instalments
+                if (!allocationsToSave.isEmpty()) {
+                    try (PreparedStatement allocPs = conn.prepareStatement(insertAllocSql);
+                         PreparedStatement updInstPs = conn.prepareStatement(updateInstSql)) {
 
-                // Steps 3, 4, 5: Update instalments.amount_paid, outstanding_amount, and status
-                try (PreparedStatement updInstPs = conn.prepareStatement(updateInstSql)) {
-                    updInstPs.setBigDecimal(1, newAmountPaid);
-                    updInstPs.setBigDecimal(2, newInstOutstanding);
-                    updInstPs.setString(3, newInstStatus);
-                    updInstPs.setInt(4, instalmentId);
-                    updInstPs.setInt(5, loanId);
-                    if (updInstPs.executeUpdate() != 1) {
-                        throw new SQLException("Failed to update instalment balance.");
+                        for (PaymentAllocation alloc : allocationsToSave) {
+                            Instalment target = findInstalmentById(unpaidInstalments, alloc.getInstalmentId());
+                            BigDecimal allocAmt = alloc.getAmountAllocated();
+                            BigDecimal currentPaid = target.getAmountPaid() != null ? target.getAmountPaid() : BigDecimal.ZERO;
+                            BigDecimal currentOut = target.getOutstandingAmount();
+
+                            if (allocAmt.compareTo(currentOut) > 0) {
+                                throw new IllegalArgumentException(
+                                        "Duplicate allocation exceeds remaining balance for Instalment #" + target.getInstallmentNumber());
+                            }
+
+                            BigDecimal newPaid = currentPaid.add(allocAmt).setScale(2, RoundingMode.HALF_UP);
+                            BigDecimal newOut = currentOut.subtract(allocAmt).setScale(2, RoundingMode.HALF_UP);
+                            String newStatus = (newOut.compareTo(BigDecimal.ZERO) == 0) ? "PAID" : "PARTIAL";
+
+                            allocPs.setInt(1, paymentId);
+                            allocPs.setInt(2, target.getId());
+                            allocPs.setBigDecimal(3, allocAmt);
+                            allocPs.executeUpdate();
+
+                            updInstPs.setBigDecimal(1, newPaid);
+                            updInstPs.setBigDecimal(2, newOut);
+                            updInstPs.setString(3, newStatus);
+                            updInstPs.setInt(4, target.getId());
+                            updInstPs.setInt(5, loanId);
+                            if (updInstPs.executeUpdate() != 1) {
+                                throw new SQLException("Failed to update instalment balance.");
+                            }
+
+                            target.setAmountPaid(newPaid);
+                            target.setOutstandingAmount(newOut);
+                            target.setStatus(newStatus);
+                        }
                     }
                 }
 
-                // Step 6: Update loans.outstanding_balance
+                // 6. Update loan outstanding balance and auto-complete if 0
+                BigDecimal newLoanOutstanding = loanOutstanding.subtract(paymentAmount).setScale(2, RoundingMode.HALF_UP);
+                String newLoanStatus = "active";
+                if (newLoanOutstanding.compareTo(BigDecimal.ZERO) <= 0) {
+                    newLoanOutstanding = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+                    newLoanStatus = "completed";
+                    loanClosed = true;
+                }
+
                 try (PreparedStatement updLoanPs = conn.prepareStatement(updateLoanSql)) {
                     updLoanPs.setBigDecimal(1, newLoanOutstanding);
-                    updLoanPs.setInt(2, loanId);
-                    updLoanPs.setInt(3, this.lenderId);
+                    updLoanPs.setString(2, newLoanStatus);
+                    updLoanPs.setInt(3, loanId);
+                    updLoanPs.setInt(4, this.lenderId);
                     if (updLoanPs.executeUpdate() != 1) {
                         throw new SQLException("Failed to update loan outstanding balance.");
                     }
@@ -207,7 +286,7 @@ public class PaymentService {
 
                 conn.commit();
 
-                return new Payment(paymentId, this.lenderId, loanId, receiptNumber, paymentDate,
+                savedPayment = new Payment(paymentId, this.lenderId, loanId, receiptNumber, paymentDate,
                         paymentAmount, cleanMethod, cleanRef, cleanNotes, LocalDateTime.now());
 
             } catch (SQLException | RuntimeException e) {
@@ -225,6 +304,27 @@ public class PaymentService {
                 }
             }
         }
+
+        // Record audit logs only after transaction commit succeeds
+        auditLogService.logAction("PAYMENT_RECORD",
+                "Recorded payment " + savedPayment.getReceiptNumber() + " of " + paymentAmount +
+                " via " + cleanMethod + " for Loan ID " + loanId);
+
+        if (loanClosed) {
+            auditLogService.logAction("LOAN_CLOSE",
+                    "Loan ID " + loanId + " fully repaid and marked as completed.");
+        }
+
+        return savedPayment;
+    }
+
+    private Instalment findInstalmentById(List<Instalment> list, int instalmentId) {
+        for (Instalment inst : list) {
+            if (inst.getId() == instalmentId) {
+                return inst;
+            }
+        }
+        return null;
     }
 
     public List<Payment> getAllPayments() throws SQLException {

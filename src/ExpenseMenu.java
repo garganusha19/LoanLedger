@@ -46,10 +46,19 @@ public class ExpenseMenu {
                     handleViewTotalExpenses();
                     break;
                 case 7:
+                    handleFilterByCategory();
+                    break;
+                case 8:
+                    handleFilterByDateRange();
+                    break;
+                case 9:
+                    handleCategorySummary();
+                    break;
+                case 10:
                     back = true;
                     break;
                 default:
-                    System.out.println("Invalid choice. Enter a number between 1 and 7.");
+                    System.out.println("Invalid choice. Enter a number between 1 and 10.");
                     System.out.println();
                     break;
             }
@@ -66,7 +75,10 @@ public class ExpenseMenu {
         System.out.println("  4. Update Expense");
         System.out.println("  5. Delete Expense");
         System.out.println("  6. View Total Expenses");
-        System.out.println("  7. Return to Main Menu");
+        System.out.println("  7. Filter Expenses by Category");
+        System.out.println("  8. Filter Expenses by Date Range");
+        System.out.println("  9. Category-wise Expense Summary");
+        System.out.println(" 10. Return to Main Menu");
         System.out.println("============================================");
     }
 
@@ -252,6 +264,63 @@ public class ExpenseMenu {
             System.out.println();
         } catch (SQLException e) {
             System.out.println("[Database Error] Could not calculate total expenses: " + e.getMessage());
+            System.out.println();
+        }
+    }
+
+    private void handleFilterByCategory() {
+        System.out.println("--- Filter Expenses by Category ---");
+        System.out.print("Enter Category: ");
+        String category = scanner.nextLine().trim();
+        try {
+            List<Expense> expenses = expenseService.getExpensesByCategory(category);
+            printExpenseTable(expenses);
+        } catch (IllegalArgumentException e) {
+            System.out.println("[Error] " + e.getMessage());
+            System.out.println();
+        } catch (SQLException e) {
+            System.out.println("[Database Error] " + e.getMessage());
+            System.out.println();
+        }
+    }
+
+    private void handleFilterByDateRange() {
+        System.out.println("--- Filter Expenses by Date Range ---");
+        LocalDate startDate = readDate("Enter Start Date [YYYY-MM-DD] (press Enter for today): ", LocalDate.now());
+        LocalDate endDate = readDate("Enter End Date [YYYY-MM-DD] (press Enter for same date): ", startDate);
+
+        try {
+            List<Expense> expenses = expenseService.getExpensesByDateRange(startDate, endDate);
+            printExpenseTable(expenses);
+        } catch (IllegalArgumentException e) {
+            System.out.println("[Error] " + e.getMessage());
+            System.out.println();
+        } catch (SQLException e) {
+            System.out.println("[Database Error] " + e.getMessage());
+            System.out.println();
+        }
+    }
+
+    private void handleCategorySummary() {
+        System.out.println("--- Category-wise Expense Summary ---");
+        try {
+            List<String[]> summary = expenseService.getCategorySummary();
+            if (summary.isEmpty()) {
+                System.out.println("No expenses found.");
+                System.out.println();
+                return;
+            }
+            System.out.println("+--------------------+----------+----------------+");
+            System.out.printf("| %-18s | %-8s | %-14s |%n", "Category", "Count", "Total Amount");
+            System.out.println("+--------------------+----------+----------------+");
+            for (String[] row : summary) {
+                System.out.printf("| %-18s | %-8s | %-14s |%n",
+                        shorten(row[0], 18), row[1], money(new BigDecimal(row[2])));
+            }
+            System.out.println("+--------------------+----------+----------------+");
+            System.out.println();
+        } catch (SQLException e) {
+            System.out.println("[Database Error] " + e.getMessage());
             System.out.println();
         }
     }

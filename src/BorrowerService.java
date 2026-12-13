@@ -78,6 +78,9 @@ public class BorrowerService {
             }
         }
 
+        new AuditLogService(this.lenderId).logAction("BORROWER_ADD",
+                "Added borrower ID " + borrower.getId() + " (" + borrower.getFullName().trim() + ")");
+
         return borrower;
     }
 
@@ -201,6 +204,9 @@ public class BorrowerService {
 
             ps.executeUpdate();
         }
+
+        new AuditLogService(this.lenderId).logAction("BORROWER_UPDATE",
+                "Updated borrower ID " + borrower.getId() + " (" + borrower.getFullName().trim() + ")");
     }
 
     public void deactivateBorrower(int id) throws SQLException {
@@ -215,6 +221,9 @@ public class BorrowerService {
             ps.setInt(2, this.lenderId);
             ps.executeUpdate();
         }
+
+        new AuditLogService(this.lenderId).logAction("BORROWER_DEACTIVATE",
+                "Deactivated borrower ID " + id);
     }
 
     private Borrower readBorrower(ResultSet rs) throws SQLException {

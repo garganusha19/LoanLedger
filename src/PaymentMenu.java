@@ -2,6 +2,7 @@ import java.math.BigDecimal;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Scanner;
 
@@ -92,9 +93,16 @@ public class PaymentMenu {
             return;
         }
 
+        Loan selectedLoan;
         List<Instalment> instalments;
         try {
-            loanService.getLoanById(loanId);
+            selectedLoan = loanService.getLoanById(loanId);
+            if (!selectedLoan.isActive()) {
+                System.out.println("[Error] Payments can only be recorded for active loans. Status: "
+                        + selectedLoan.getStatus());
+                System.out.println();
+                return;
+            }
             instalments = instalmentService.getInstalmentsByLoanId(loanId);
         } catch (IllegalArgumentException e) {
             System.out.println("[Error] " + e.getMessage());
@@ -106,38 +114,22 @@ public class PaymentMenu {
             return;
         }
 
-        if (instalments.isEmpty()) {
-            System.out.println("No instalments found for Loan ID " + loanId + ". Please generate instalments first.");
-            System.out.println();
-            return;
+        System.out.println("Loan Outstanding Balance: " + money(selectedLoan.getOutstandingBalance()));
+
+        List<Instalment> unpaidInstalments = new ArrayList<>();
+        for (Instalment inst : instalments) {
+            if (!"PAID".equalsIgnoreCase(inst.getStatus())
+                    && inst.getOutstandingAmount() != null
+                    && inst.getOutstandingAmount().compareTo(BigDecimal.ZERO) > 0) {
+                unpaidInstalments.add(inst);
+            }
         }
 
-        printInstalments(instalments);
-
-        System.out.print("Enter Instalment ID: ");
-        int instalmentId = toInt(scanner.nextLine().trim());
-        if (instalmentId <= 0) {
-            System.out.println("Invalid Instalment ID.");
-            System.out.println();
-            return;
+        if (!unpaidInstalments.isEmpty()) {
+            printInstalments(unpaidInstalments);
+        } else {
+            System.out.println("No unpaid instalments found; payment will reduce loan balance directly.");
         }
-
-        Instalment selectedInstalment = findInstalmentById(instalments, instalmentId);
-        if (selectedInstalment == null) {
-            System.out.println("[Error] Instalment ID " + instalmentId + " does not belong to Loan ID " + loanId + ".");
-            System.out.println();
-            return;
-        }
-        if ("PAID".equalsIgnoreCase(selectedInstalment.getStatus())
-                || selectedInstalment.getOutstandingAmount() == null
-                || selectedInstalment.getOutstandingAmount().compareTo(BigDecimal.ZERO) <= 0) {
-            System.out.println("[Error] Instalment ID " + instalmentId + " is already fully paid.");
-            System.out.println();
-            return;
-        }
-
-        System.out.println("Selected Instalment #" + selectedInstalment.getInstallmentNumber()
-                + " | Outstanding Amount: " + money(selectedInstalment.getOutstandingAmount()));
 
         BigDecimal amount = readBigDecimal("Enter Payment Amount: ");
         LocalDate paymentDate = readDate("Enter Payment Date [YYYY-MM-DD] (press Enter for today): ", LocalDate.now());
@@ -155,29 +147,28 @@ public class PaymentMenu {
             notes = null;
         }
 
+        List<PaymentAllocation> manualAllocations = null;
+        if (!unpaidInstalments.isEmpty()) {
+            System.out.println("Allocation Mode:  1. Auto-Allocate (Oldest Instalment First)  2. Manual Allocation");
+            System.out.print("Select (1-2): ");
+            int allocMode = toInt(scanner.nextLine().trim());
+            if (allocMode == 2) {
+                manualAllocations = readManualAllocations(amount);
+            }
+        }
+
         try {
             Payment saved = paymentService.recordPayment(
-                    loanId, instalmentId, amount, paymentDate, paymentMethod, referenceNumber, notes);
+                    loanId, amount, paymentDate, paymentMethod, referenceNumber, notes, manualAllocations);
 
             System.out.println();
             System.out.println("Payment recorded successfully!");
-            System.out.println("Payment ID     : " + saved.getId());
-            System.out.println("Receipt Number : " + saved.getReceiptNumber());
-            System.out.println("Loan ID        : " + saved.getLoanId());
-            System.out.println("Amount Paid    : " + money(saved.getAmount()));
-            System.out.println("Payment Date   : " + saved.getPaymentDate());
-            System.out.println("Payment Method : " + saved.getPaymentMethod());
+            List<PaymentAllocation> savedAllocs = paymentService.getAllocationsByPaymentId(saved.getId());
+            printPaymentDetails(saved, savedAllocs);
 
-            // Show updated instalment and loan balances
-            List<Instalment> updatedList = instalmentService.getInstalmentsByLoanId(loanId);
-            Instalment updatedInst = findInstalmentById(updatedList, instalmentId);
-            if (updatedInst != null) {
-                System.out.println("Instalment Paid: " + money(updatedInst.getAmountPaid())
-                        + " | Remaining: " + money(updatedInst.getOutstandingAmount())
-                        + " | Status: " + updatedInst.getStatus());
-            }
             Loan updatedLoan = loanService.getLoanById(loanId);
-            System.out.println("Loan Outstanding Balance: " + money(updatedLoan.getOutstandingBalance()));
+            System.out.println("Updated Loan Status: " + updatedLoan.getStatus()
+                    + " | Loan Outstanding Balance: " + money(updatedLoan.getOutstandingBalance()));
             System.out.println();
 
         } catch (IllegalArgumentException e) {
@@ -187,6 +178,24 @@ public class PaymentMenu {
             System.out.println("[Database Error] " + e.getMessage());
             System.out.println();
         }
+    }
+
+    private List<PaymentAllocation> readManualAllocations(BigDecimal paymentAmount) {
+        List<PaymentAllocation> list = new ArrayList<>();
+        BigDecimal remaining = paymentAmount;
+
+        while (remaining.compareTo(BigDecimal.ZERO) > 0) {
+            System.out.println("Remaining amount to allocate: " + money(remaining));
+            System.out.print("Enter Instalment ID (or 0 to finish): ");
+            int instId = toInt(scanner.nextLine().trim());
+            if (instId <= 0) {
+                break;
+            }
+            BigDecimal allocAmt = readBigDecimal("Enter amount for Instalment ID " + instId + ": ");
+            list.add(new PaymentAllocation(0, instId, allocAmt));
+            remaining = remaining.subtract(allocAmt);
+        }
+        return list;
     }
 
     private void handleViewAllPayments() {

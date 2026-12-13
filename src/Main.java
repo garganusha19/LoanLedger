@@ -67,7 +67,10 @@ public class Main {
         LoanService loanService = new LoanService(lenderId);
         InstalmentService instalmentService = new InstalmentService(lenderId);
         PaymentService paymentService = new PaymentService(lenderId);
+        ReportService reportService = new ReportService(lenderId);
         ExpenseService expenseService = new ExpenseService(lenderId);
+        DashboardService dashboardService = new DashboardService(lenderId);
+        AuditLogService auditLogService = new AuditLogService(lenderId);
         boolean running = true;
 
         while (running) {
@@ -101,7 +104,8 @@ public class Main {
                     break;
 
                 case 5:
-                    showComingSoon("Reports");
+                    ReportMenu reportMenu = new ReportMenu(reportService, scanner);
+                    reportMenu.display();
                     break;
 
                 case 6:
@@ -110,17 +114,27 @@ public class Main {
                     break;
 
                 case 7:
+                    DashboardMenu dashboardMenu = new DashboardMenu(dashboardService, scanner);
+                    dashboardMenu.display();
+                    break;
+
+                case 8:
+                    AuditLogMenu auditLogMenu = new AuditLogMenu(auditLogService, scanner);
+                    auditLogMenu.display();
+                    break;
+
+                case 9:
                     System.out.println("Logged out successfully.");
                     System.out.println();
                     return true;
 
-                case 8:
+                case 10:
                     System.out.println("Thank you for using LoanLedger. Goodbye!");
                     System.out.println();
                     return false;
 
                 default:
-                    System.out.println("Invalid choice. Please enter a number between 1 and 8.");
+                    System.out.println("Invalid choice. Please enter a number between 1 and 10.");
                     System.out.println();
                     break;
             }
@@ -133,22 +147,18 @@ public class Main {
         System.out.println();
         System.out.println("--------------- MAIN MENU -----------------");
         System.out.println();
-        System.out.println("  1. Borrower Management");
-        System.out.println("  2. Loan Management");
-        System.out.println("  3. Instalment Management");
-        System.out.println("  4. Payment Management");
+        System.out.println("  1. Borrowers");
+        System.out.println("  2. Loans");
+        System.out.println("  3. Instalments");
+        System.out.println("  4. Payments");
         System.out.println("  5. Reports");
-        System.out.println("  6. Expense Management");
-        System.out.println("  7. Logout");
-        System.out.println("  8. Exit");
+        System.out.println("  6. Expenses");
+        System.out.println("  7. Dashboard");
+        System.out.println("  8. Audit Logs");
+        System.out.println("  9. Logout");
+        System.out.println(" 10. Exit");
         System.out.println();
         System.out.print("Enter your choice: ");
-    }
-
-    private static void showComingSoon(String moduleName) {
-        System.out.println("--- " + moduleName + " ---");
-        System.out.println("This module is coming soon.");
-        System.out.println();
     }
 
     private static int toNumber(String input) {

@@ -164,13 +164,13 @@ public class InstalmentService {
     public List<Instalment> getAllInstalments() throws SQLException {
         List<Instalment> list = new ArrayList<>();
         String sql = "SELECT i.id, i.loan_id, i.installment_number, i.due_date, i.principal_due, i.interest_due, " +
-                     "i.amount_due, i.amount_paid, i.outstanding_amount, i.status " +
-                     "FROM instalments i JOIN loans l ON i.loan_id = l.id " +
-                     "WHERE l.lender_id = ? " +
-                     "ORDER BY i.loan_id ASC, i.installment_number ASC";
+                "i.amount_due, i.amount_paid, i.outstanding_amount, i.status " +
+                "FROM instalments i JOIN loans l ON i.loan_id = l.id " +
+                "WHERE l.lender_id = ? " +
+                "ORDER BY i.loan_id ASC, i.installment_number ASC";
 
         try (Connection conn = DBConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
+                PreparedStatement ps = conn.prepareStatement(sql)) {
 
             ps.setInt(1, this.lenderId);
 
@@ -212,13 +212,13 @@ public class InstalmentService {
     public List<Instalment> getPendingInstalments() throws SQLException {
         List<Instalment> list = new ArrayList<>();
         String sql = "SELECT i.id, i.loan_id, i.installment_number, i.due_date, i.principal_due, i.interest_due, " +
-                     "i.amount_due, i.amount_paid, i.outstanding_amount, i.status " +
-                     "FROM instalments i JOIN loans l ON i.loan_id = l.id " +
-                     "WHERE l.lender_id = ? AND i.outstanding_amount > 0 AND i.status = 'PENDING' " +
-                     "ORDER BY i.due_date ASC, i.loan_id ASC, i.installment_number ASC";
+                "i.amount_due, i.amount_paid, i.outstanding_amount, i.status " +
+                "FROM instalments i JOIN loans l ON i.loan_id = l.id " +
+                "WHERE l.lender_id = ? AND i.outstanding_amount > 0 AND i.status IN ('PENDING', 'PARTIAL') " +
+                "ORDER BY i.due_date ASC, i.loan_id ASC, i.installment_number ASC";
 
         try (Connection conn = DBConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
+                PreparedStatement ps = conn.prepareStatement(sql)) {
 
             ps.setInt(1, this.lenderId);
 
@@ -234,14 +234,14 @@ public class InstalmentService {
     public List<Instalment> getOverdueInstalments() throws SQLException {
         List<Instalment> list = new ArrayList<>();
         String sql = "SELECT i.id, i.loan_id, i.installment_number, i.due_date, i.principal_due, i.interest_due, " +
-                     "i.amount_due, i.amount_paid, i.outstanding_amount, i.status " +
-                     "FROM instalments i JOIN loans l ON i.loan_id = l.id " +
-                     "WHERE l.lender_id = ? AND i.due_date < CURRENT_DATE AND i.outstanding_amount > 0 " +
-                     "AND i.status <> 'PAID' " +
-                     "ORDER BY i.due_date ASC, i.loan_id ASC, i.installment_number ASC";
+                "i.amount_due, i.amount_paid, i.outstanding_amount, i.status " +
+                "FROM instalments i JOIN loans l ON i.loan_id = l.id " +
+                "WHERE l.lender_id = ? AND i.due_date < CURRENT_DATE AND i.outstanding_amount > 0 " +
+                "AND i.status <> 'PAID' " +
+                "ORDER BY i.due_date ASC, i.loan_id ASC, i.installment_number ASC";
 
         try (Connection conn = DBConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
+                PreparedStatement ps = conn.prepareStatement(sql)) {
 
             ps.setInt(1, this.lenderId);
 
@@ -259,14 +259,15 @@ public class InstalmentService {
     public List<Instalment> getUpcomingInstalments() throws SQLException {
         List<Instalment> list = new ArrayList<>();
         String sql = "SELECT i.id, i.loan_id, i.installment_number, i.due_date, i.principal_due, i.interest_due, " +
-                     "i.amount_due, i.amount_paid, i.outstanding_amount, i.status " +
-                     "FROM instalments i JOIN loans l ON i.loan_id = l.id " +
-                     "WHERE l.lender_id = ? AND i.due_date >= CURRENT_DATE AND i.due_date <= DATE_ADD(CURRENT_DATE, INTERVAL 30 DAY) " +
-                     "AND i.outstanding_amount > 0 AND i.status <> 'PAID' " +
-                     "ORDER BY i.due_date ASC, i.loan_id ASC, i.installment_number ASC";
+                "i.amount_due, i.amount_paid, i.outstanding_amount, i.status " +
+                "FROM instalments i JOIN loans l ON i.loan_id = l.id " +
+                "WHERE l.lender_id = ? AND i.due_date >= CURRENT_DATE AND i.due_date <= DATE_ADD(CURRENT_DATE, INTERVAL 1 MONTH) "
+                +
+                "AND i.outstanding_amount > 0 AND i.status <> 'PAID' " +
+                "ORDER BY i.due_date ASC, i.loan_id ASC, i.installment_number ASC";
 
         try (Connection conn = DBConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
+                PreparedStatement ps = conn.prepareStatement(sql)) {
 
             ps.setInt(1, this.lenderId);
 

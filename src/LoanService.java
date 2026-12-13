@@ -73,6 +73,10 @@ public class LoanService {
             }
         }
 
+        new AuditLogService(this.lenderId).logAction("LOAN_CREATE",
+                "Created Loan ID " + loan.getId() + " for Borrower ID " + loan.getBorrowerId() +
+                " (Principal: " + loan.getPrincipal() + ")");
+
         return loan;
     }
 
@@ -220,6 +224,10 @@ public class LoanService {
             ps.setInt(3, this.lenderId);
             ps.executeUpdate();
         }
+
+        String action = "completed".equalsIgnoreCase(status.trim()) ? "LOAN_CLOSE" : "LOAN_STATUS_UPDATE";
+        new AuditLogService(this.lenderId).logAction(action,
+                "Updated Loan ID " + id + " status to " + status.trim());
     }
 
     public BigDecimal calculateTotalInterest(BigDecimal principal, BigDecimal interestRate,

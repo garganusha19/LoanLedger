@@ -1,103 +1,79 @@
 # LoanLedger
 
-A console-based loan management system designed for small lending businesses and local lenders who currently maintain borrower and loan records manually.
+A console-based Loan Management System built with Java and MySQL (JDBC) for small lending businesses and independent lenders. Each lender has an isolated workspace for managing borrowers, loans, instalments, payments, expenses, reports, dashboard metrics, and audit logs.
 
-## Overview
-
-LoanLedger helps a lender manage:
-
-- Borrowers and their profiles
-- Loans and loan terms
-- Interest calculations (flat, reducing balance, simple interest)
-- Repayments and payment history
-- Instalments and due dates
-- Financial reports and statements
-- Business expenses
-- Owner authentication
-- Audit records and activity logs
+---
 
 ## Technology Stack
 
-| Technology | Version | Purpose |
+| Technology | Detail | Purpose |
 |---|---|---|
-| Java | 21 | Core language |
-| Maven | 3.9.9 (via Wrapper) | Build tool and dependency management |
-| MySQL | 8 | Relational database |
-| MySQL Connector/J | 8.4.0 | JDBC driver for MySQL |
-| JUnit Jupiter | 5.11.3 | Unit testing |
+| **Java** | JDK 22 (non-Maven `src/`, `lib/`, `bin/`) | Core console application |
+| **MySQL** | MySQL 8.x | Relational database server |
+| **MySQL Connector/J** | `lib/mysql-connector-j.jar` | JDBC driver for MySQL |
+| **MySQL Workbench** | GUI Tool | Manual database & schema management |
 
 ## Project Structure
 
-```
+```text
 LoanLedger/
-├── pom.xml                     Maven project descriptor
-├── mvnw / mvnw.cmd             Maven Wrapper scripts
-├── docs/                       Project documentation
-└── src/
-    ├── main/java/com/loanledger/
-    │   ├── Main.java           Application entry point
-    │   ├── model/              Entity classes
-    │   ├── service/            Business logic + JDBC operations
-    │   ├── ui/                 Console menus and user input
-    │   ├── util/               DBConnection and input utilities
-    │   └── exception/          Custom exceptions
-    └── test/                   Unit tests
+├── .vscode/
+│   └── settings.json            # VS Code Java sourcePaths & referencedLibraries
+├── bin/                         # Compiled .class files
+├── lib/
+│   └── mysql-connector-j.jar    # MySQL JDBC Driver
+├── src/                         # All Java source files (default package)
+│   ├── Main.java
+│   ├── DBConnection.java
+│   ├── InputValidator.java
+│   ├── Lender.java / AuthService.java / LoginMenu.java
+│   ├── Borrower.java / BorrowerService.java / BorrowerMenu.java
+│   ├── Loan.java / LoanService.java / LoanMenu.java
+│   ├── Instalment.java / InstalmentService.java / InstalmentMenu.java
+│   ├── Payment.java / PaymentAllocation.java / PaymentService.java / PaymentMenu.java
+│   ├── Expense.java / ExpenseService.java / ExpenseMenu.java
+│   ├── ReportService.java / ReportMenu.java
+│   ├── DashboardService.java / DashboardMenu.java
+│   └── AuditLog.java / AuditLogService.java / AuditLogMenu.java
+├── schema_migration.sql         # Non-destructive SQL schema migration script
+└── README.md
 ```
 
-## Getting Started
+## Database Setup & JDBC Configuration
 
-### Prerequisites
+1. Open **MySQL Workbench** and ensure the `LoanLedger` database exists.
+2. Run [`schema_migration.sql`](schema_migration.sql) if setting up `payments`, `payment_allocations`, `expenses`, or `audit_logs`. Existing tables (`lenders`, `borrowers`, `loans`, `instalments`) and `DECIMAL(8,4)` interest-rate precision are preserved.
+3. Verify your MySQL URL, username, and password in `src/DBConnection.java`:
+   ```java
+   private static final String URL = "jdbc:mysql://localhost:3306/LoanLedger?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true";
+   ```
 
-- Java 21 JDK installed
-- MySQL 8 running locally
-- MySQL Workbench (recommended for database management)
-- No global Maven installation required (Maven Wrapper is included)
+## How to Compile and Run
 
-### Database Setup
+Open a terminal in `E:\LoanLedger`:
 
-1. Open MySQL Workbench (or MySQL CLI).
-2. Run: `CREATE DATABASE loanledger_db CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;`
-3. Copy `src/main/resources/application.properties.template` to `application.properties`.
-4. Fill in your MySQL username and password.
-
-### Build and Run
-
-```powershell
-# Check Maven Wrapper is working
-.\mvnw.cmd -version
-
-# Compile the project
-.\mvnw.cmd clean compile
-
-# Run the application
-.\mvnw.cmd exec:java "-Dexec.mainClass=com.loanledger.Main"
-
-# Run tests
-.\mvnw.cmd test
+### Compile:
+```cmd
+javac -cp "lib\mysql-connector-j.jar" -d bin src\*.java
 ```
 
-## Architecture
+### Run:
+```cmd
+java -cp "bin;lib\mysql-connector-j.jar" Main
+```
+*(In PowerShell, use `java -cp "bin;lib/mysql-connector-j.jar" Main`.)*
 
-See [PROJECT_RULES.md](PROJECT_RULES.md) for the full architecture and coding rules.
+## Application Menu Overview
 
-## Documentation
-
-| Document | Description |
-|---|---|
-| [docs/requirements.md](docs/requirements.md) | Feature requirements for all modules |
-| [docs/database-design.md](docs/database-design.md) | Database table designs |
-| [docs/financial-rules.md](docs/financial-rules.md) | Interest and payment calculation rules |
-| [docs/ER-diagram.md](docs/ER-diagram.md) | Entity-relationship diagram |
-
-## Development Status
-
-- [x] Project foundation and structure
-- [ ] Borrower management
-- [ ] Loan management
-- [ ] Interest calculations
-- [ ] Payment management
-- [ ] Instalment management
-- [ ] Reports
-- [ ] Expense management
-- [ ] Authentication
-- [ ] Dashboard and audit
+- **Authentication:** `1. Login`, `2. Sign Up`, `3. Exit`
+- **Main Menu:**
+  1. Borrowers
+  2. Loans
+  3. Instalments
+  4. Payments
+  5. Reports
+  6. Expenses
+  7. Dashboard
+  8. Audit Logs
+  9. Logout
+  10. Exit

@@ -15,7 +15,11 @@ public class InputValidator {
         if (phone == null || phone.trim().isEmpty()) {
             throw new IllegalArgumentException("Phone number cannot be empty.");
         }
-        String digits = phone.trim().replaceAll("[\\s\\-()]", "");
+        String trimmed = phone.trim();
+        if (trimmed.length() > 15) {
+            throw new IllegalArgumentException("Phone number cannot exceed 15 characters.");
+        }
+        String digits = trimmed.replaceAll("[\\s\\-()]", "");
         if (!digits.matches("^\\+?[0-9]{10,15}$")) {
             throw new IllegalArgumentException("Invalid phone number. Must be 10-15 digits.");
         }
@@ -34,8 +38,8 @@ public class InputValidator {
         if (idNumber == null || idNumber.trim().isEmpty()) {
             throw new IllegalArgumentException("Government ID cannot be empty.");
         }
-        if (!idNumber.trim().matches("^[a-zA-Z0-9\\-]{3,50}$")) {
-            throw new IllegalArgumentException("ID must be 3-50 letters, digits or hyphens.");
+        if (!idNumber.trim().matches("^[a-zA-Z0-9\\-]{3,30}$")) {
+            throw new IllegalArgumentException("ID must be 3-30 letters, digits or hyphens.");
         }
     }
 
